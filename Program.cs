@@ -19,6 +19,9 @@ builder.Services.AddSingleton(new AppOptions(userId, userName));
 builder.Services.AddScoped<WorkspaceState>();
 builder.Services.AddScoped<ToastService>();
 builder.Services.AddScoped<PromptService>();
+builder.Services.AddScoped<SkillService>();
+builder.Services.AddScoped<AgentService>();
+builder.Services.AddScoped<CliConfigService>();
 
 var app = builder.Build();
 

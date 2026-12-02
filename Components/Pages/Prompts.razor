@@ -71,6 +71,7 @@
                         <input @bind="eTags" @bind:event="oninput" placeholder="tags, comma, separated"
                                class="min-w-[200px] flex-1 rounded-md border border-hairline bg-canvas px-2 py-1 font-mono text-xs focus:border-indigo-500 focus:outline-none" />
                         <span class="font-mono text-[11px] text-slate-500">v@(selected.CurrentVersion)</span>
+                        <button type="button" @onclick="DeleteSelected" class="text-[11px] text-red-400 hover:text-red-300">Delete</button>
                     </div>
                 </div>
 
@@ -133,9 +134,12 @@
                             </div>
                             @if (v.Version != selected.CurrentVersion)
                             {
-                                @* TODO day 2: open PromptDiffModal here *@
-                                <button type="button" @onclick="() => Rollback(v.Version)"
-                                        class="shrink-0 rounded-full border border-hairline-strong px-2.5 py-1 text-[11px] hover:bg-[#1A2130]">Rollback</button>
+                                <div class="flex shrink-0 gap-1.5">
+                                    <button type="button" @onclick="() => OpenDiff(v)"
+                                            class="rounded-full border border-hairline-strong px-2.5 py-1 text-[11px] hover:bg-[#1A2130]">Compare</button>
+                                    <button type="button" @onclick="() => Rollback(v.Version)"
+                                            class="rounded-full border border-hairline-strong px-2.5 py-1 text-[11px] hover:bg-[#1A2130]">Rollback</button>
+                                </div>
                             }
                             else { <span class="font-mono text-[10px] text-emerald-400">current</span> }
                         </div>
@@ -146,6 +150,13 @@
     </section>
 </div>
 
+@if (diffWith is not null && selected is not null)
+{
+    <PromptDiffModal LeftLabel="@DiffLeftLabel" RightLabel="@DiffRightLabel"
+                     Left="@diffWith.Template" Right="@selected.Template"
+                     OnClose="CloseDiff" OnRollback="RollbackFromDiff" />
+}
+
 @code {
     static readonly string[] categories = ["All", "Coding", "System", "Data", "Writing"];
 
@@ -155,6 +166,9 @@
     string search = "", category = "All";
     string eTitle = "", eCategory = "Coding", eTags = "", eTemplate = "", summary = "";
     Dictionary<string, string> values = new();
+    PromptVersion? diffWith;
+    string DiffLeftLabel => $"v{diffWith?.Version}";
+    string DiffRightLabel => $"v{selected?.CurrentVersion} (current)";
 
     IEnumerable<Prompt> Filtered => prompts.Where(p =>
         (category == "All" || p.Category == category) &&
@@ -234,6 +248,29 @@
         prompts = await Svc.ListAsync(State.Active!.Id);
         await Select(prompts.First(p => p.Id == id));
         Toast.Show($"Rolled back to v{version}", "indigo");
+    }
+
+    void OpenDiff(PromptVersion v) => diffWith = v;
+    void CloseDiff() => diffWith = null;
+
+    async Task RollbackFromDiff()
+    {
+        if (diffWith is null) return;
+        var v = diffWith.Version;
+        diffWith = null;
+        await Rollback(v);
+    }
+
+    async Task DeleteSelected()
+    {
+        if (selected is null) return;
+        if (!await JS.InvokeAsync<bool>("confirm", "Delete this prompt and all its versions?")) return;
+        await Svc.DeleteAsync(selected.Id);
+        prompts = await Svc.ListAsync(State.Active!.Id);
+        selected = null;
+        if (prompts.Count > 0) await Select(prompts[0]);
+        await State.RefreshCountsAsync();
+        Toast.Show("Prompt deleted", "indigo");
     }
 
     async Task CopyCompiled()

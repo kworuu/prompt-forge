@@ -1,9 +1,196 @@
 @page "/skills"
-@inject WorkspaceState State
+@using Markdig
+@inherits WorkspacePage
+@inject SkillService Svc
+@inject AgentService AgentSvc
 
-<div class="flex h-full items-center justify-center pf-grid-bg">
-    <div class="text-center">
-        <h1 class="text-lg font-semibold">Skills Library</h1>
-        <p class="mt-1 font-mono text-xs text-slate-500">TODO - workspace: @State.Active?.Name</p>
+<div class="relative flex h-full flex-col">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-hairline p-4">
+        <div>
+            <h1 class="text-[15px] font-semibold tracking-tight">Skills Library</h1>
+            <p class="text-xs text-slate-500">@skills.Count modular instruction blocks</p>
+        </div>
+        <div class="flex items-center gap-2">
+            <input @bind="search" @bind:event="oninput" placeholder="Search skills..."
+                   class="w-64 rounded-lg border border-hairline bg-surface px-3 py-2 text-xs placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none" />
+            <button type="button" @onclick="OpenNew"
+                    class="flex items-center gap-1.5 rounded-full bg-indigo-500 px-3 py-2 text-[11px] font-medium text-white hover:bg-indigo-400">
+                <Icon Name="plus" Class="h-3 w-3" /> New skill
+            </button>
+        </div>
     </div>
+
+    <div class="flex flex-wrap gap-1.5 border-b border-hairline px-4 py-3">
+        @foreach (var c in Categories)
+        {
+            <button type="button" @onclick="() => category = c"
+                    class="rounded-full border px-2.5 py-1 text-[11px] font-medium @(category == c ? "border-indigo-500/40 bg-indigo-500/15 text-indigo-200" : "border-hairline text-slate-400 hover:text-slate-200")">@c</button>
+        }
+    </div>
+
+    <div class="min-h-0 flex-1 overflow-y-auto p-4">
+        <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            @foreach (var s in Filtered)
+            {
+                var uses = UsageCount(s.Id);
+                <div class="flex flex-col rounded-xl border p-4 @(s.Id == focusId ? "border-cyan-500/50 bg-[#131926]" : "border-hairline bg-surface")">
+                    <div class="flex items-start justify-between gap-2">
+                        <button type="button" @onclick="() => OpenEdit(s)" class="truncate text-left text-[13.5px] font-semibold hover:text-indigo-300">@s.Title</button>
+                        <span class="shrink-0 rounded-full border border-hairline-strong px-2 py-0.5 text-[10px] text-slate-400">@s.Category</span>
+                    </div>
+                    <p class="mt-1.5 line-clamp-2 text-xs text-slate-400">@s.Description</p>
+                    <div class="mt-2 flex flex-wrap gap-1">
+                        @foreach (var t in s.Tags) { <span class="rounded bg-[#121722] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">#@t</span> }
+                    </div>
+                    <div class="mt-auto flex items-center justify-between pt-3">
+                        <span class="font-mono text-[10.5px] @(uses > 0 ? "text-emerald-400" : "text-slate-500")">Used by @uses @Ui.Plural(uses, "agent")</span>
+                        <div class="flex gap-1.5">
+                            <button type="button" @onclick="() => CopyAsync(s.Markdown, copiedMsg)" title="Copy markdown"
+                                    class="flex items-center gap-1 rounded-full border border-hairline-strong px-2.5 py-1 text-[11px] hover:bg-[#1A2130]"><Icon Name="copy" Class="h-3 w-3" /> Copy</button>
+                            <button type="button" @onclick="() => OpenEdit(s)"
+                                    class="rounded-full border border-hairline-strong px-2.5 py-1 text-[11px] hover:bg-[#1A2130]">Edit</button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+        @if (!Filtered.Any())
+        {
+            <p class="p-10 text-center font-mono text-xs text-slate-500">No skills yet. Create one with "New skill".</p>
+        }
+    </div>
+
+    @if (drawerOpen)
+    {
+        <div class="fixed inset-0 z-40 flex justify-end bg-black/60" @onclick="CloseDrawer">
+            <div class="flex h-full w-full max-w-2xl flex-col border-l border-hairline bg-surface" @onclick:stopPropagation="true">
+                <div class="flex items-center justify-between border-b border-hairline p-4">
+                    <h2 class="text-sm font-semibold">@(editingId is null ? "New skill" : "Edit skill")</h2>
+                    <button type="button" @onclick="CloseDrawer" class="text-slate-400 hover:text-slate-100">✕</button>
+                </div>
+                <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+                    <input @bind="dTitle" @bind:event="oninput" placeholder="Title"
+                           class="w-full rounded-lg border border-hairline bg-canvas px-3 py-2 text-sm font-medium focus:border-indigo-500 focus:outline-none" />
+                    <div class="flex gap-2">
+                        <input @bind="dCategory" @bind:event="oninput" placeholder="Category"
+                               class="w-40 rounded-lg border border-hairline bg-canvas px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none" />
+                        <input @bind="dTags" @bind:event="oninput" placeholder="tags, comma, separated"
+                               class="flex-1 rounded-lg border border-hairline bg-canvas px-3 py-2 font-mono text-xs focus:border-indigo-500 focus:outline-none" />
+                    </div>
+                    <input @bind="dDescription" @bind:event="oninput" placeholder="Short description"
+                           class="w-full rounded-lg border border-hairline bg-canvas px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none" />
+
+                    <div class="flex gap-1.5">
+                        <button type="button" @onclick="() => preview = false"
+                                class="rounded-full border px-3 py-1 text-[11px] @(!preview ? "border-indigo-500/40 bg-indigo-500/15 text-indigo-200" : "border-hairline text-slate-400")">Edit</button>
+                        <button type="button" @onclick="() => preview = true"
+                                class="rounded-full border px-3 py-1 text-[11px] @(preview ? "border-indigo-500/40 bg-indigo-500/15 text-indigo-200" : "border-hairline text-slate-400")">Preview</button>
+                    </div>
+                    @if (!preview)
+                    {
+                        <textarea @bind="dMarkdown" @bind:event="oninput" rows="20" spellcheck="false"
+                                  class="w-full resize-y rounded-xl border border-hairline bg-inset p-3.5 font-mono text-[12px] leading-[1.65] focus:border-indigo-500/70 focus:outline-none"></textarea>
+                    }
+                    else
+                    {
+                        <div class="pf-prose min-h-[300px] rounded-xl border border-hairline bg-inset p-4">@((MarkupString)RenderedHtml)</div>
+                    }
+                </div>
+                <div class="flex items-center justify-between border-t border-hairline p-4">
+                    @if (editingId is not null)
+                    {
+                        <button type="button" @onclick="DeleteAsync" class="text-xs text-red-400 hover:text-red-300">Delete</button>
+                    }
+                    else { <span></span> }
+                    <div class="flex gap-2">
+                        <button type="button" @onclick="CloseDrawer" class="rounded-full border border-hairline-strong px-4 py-1.5 text-xs hover:bg-[#1A2130]">Cancel</button>
+                        <button type="button" @onclick="SaveAsync" class="rounded-full bg-emerald-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-emerald-400">Save</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
 </div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "focus")] public Guid? Focus { get; set; }
+
+    static readonly MarkdownPipeline pipeline = new MarkdownPipelineBuilder().UseAdvancedExtensions().DisableHtml().Build();
+    const string copiedMsg = "Skill markdown copied";
+
+    List<Skill> skills = [];
+    List<Agent> agents = [];
+    string search = string.Empty, category = "All";
+    bool drawerOpen, preview;
+    Guid? editingId, focusId;
+    string dTitle = string.Empty, dCategory = "General", dDescription = string.Empty, dTags = string.Empty, dMarkdown = string.Empty;
+
+    IEnumerable<string> Categories => new[] { "All" }.Concat(skills.Select(s => s.Category).Distinct().OrderBy(c => c));
+
+    IEnumerable<Skill> Filtered => skills.Where(s =>
+        (category == "All" || s.Category == category) &&
+        (string.IsNullOrWhiteSpace(search) ||
+         s.Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+         s.Description.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+         s.Tags.Any(t => t.Contains(search, StringComparison.OrdinalIgnoreCase))));
+
+    string RenderedHtml => Markdig.Markdown.ToHtml(dMarkdown, pipeline);
+    int UsageCount(Guid id) => agents.Count(a => a.SkillIds.Contains(id));
+
+    protected override async Task LoadAsync()
+    {
+        skills = await Svc.ListAsync(WsId);
+        agents = await AgentSvc.ListAsync(WsId);
+        if (Focus is { } f && skills.FirstOrDefault(s => s.Id == f) is { } target)
+        {
+            focusId = f;
+            OpenEdit(target);
+        }
+    }
+
+    void OpenNew()
+    {
+        editingId = null; preview = false;
+        dTitle = string.Empty; dCategory = "General"; dDescription = string.Empty; dTags = string.Empty;
+        dMarkdown = "# Skill name\n\nDescribe when and how the agent should use this skill.\n";
+        drawerOpen = true;
+    }
+
+    void OpenEdit(Skill s)
+    {
+        editingId = s.Id; preview = false;
+        dTitle = s.Title; dCategory = s.Category; dDescription = s.Description;
+        dTags = string.Join(", ", s.Tags); dMarkdown = s.Markdown;
+        drawerOpen = true;
+    }
+
+    void CloseDrawer() { drawerOpen = false; focusId = null; }
+
+    async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(dTitle)) { Toast.Show("Title is required", "indigo"); return; }
+        var s = new Skill
+        {
+            Id = editingId ?? Guid.NewGuid(), WorkspaceId = WsId, Title = dTitle.Trim(),
+            Category = string.IsNullOrWhiteSpace(dCategory) ? "General" : dCategory.Trim(),
+            Description = dDescription.Trim(), Tags = Ui.ParseTags(dTags), Markdown = dMarkdown
+        };
+        await Svc.SaveAsync(s);
+        skills = await Svc.ListAsync(WsId);
+        await State.RefreshCountsAsync();
+        drawerOpen = false;
+        Toast.Show("Skill saved");
+    }
+
+    async Task DeleteAsync()
+    {
+        if (editingId is null) return;
+        if (!await ConfirmAsync("Delete this skill? It will be removed from any agents using it.")) return;
+        await Svc.DeleteAsync(editingId.Value);
+        skills = await Svc.ListAsync(WsId);
+        agents = await AgentSvc.ListAsync(WsId);
+        await State.RefreshCountsAsync();
+        drawerOpen = false;
+        Toast.Show("Skill deleted", "indigo");
+    }
+}
