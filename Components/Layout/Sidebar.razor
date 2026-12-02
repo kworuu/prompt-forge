@@ -1,0 +1,116 @@
+@implements IDisposable
+@inject WorkspaceState State
+@inject ToastService Toast
+
+<aside class="flex h-full w-[240px] shrink-0 flex-col border-r border-hairline bg-canvas select-none">
+    <div class="flex h-14 items-center justify-between border-b border-hairline px-4">
+        <div class="flex items-baseline gap-1.5">
+            <span class="text-[14px] font-semibold tracking-[-0.02em] text-slate-100">PromptForge</span>
+            <span class="font-mono text-[10px] text-slate-500">v1.0</span>
+        </div>
+        <span class="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"></span>
+    </div>
+
+    <div class="relative p-3">
+        <div class="mb-1.5 px-1 text-[10px] font-medium uppercase tracking-[0.08em] text-slate-500">Workspace</div>
+        <button type="button" @onclick="() => open = !open"
+                class="flex w-full items-center justify-between gap-2 rounded-lg border border-hairline bg-surface px-2.5 py-2 text-left hover:border-[#2C3548]">
+            <div class="min-w-0">
+                <div class="truncate text-[12.5px] font-medium text-slate-100">@State.Active?.Name</div>
+                <div class="truncate text-[10.5px] text-slate-500">@State.Active?.Environment</div>
+            </div>
+            <span class="text-slate-500 text-xs">@(open ? "▲" : "▼")</span>
+        </button>
+
+        @if (open)
+        {
+            <div class="absolute left-3 right-3 top-[74px] z-40 rounded-xl border border-[#262F40] bg-[#111622] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.65)]">
+                <div class="px-2 py-1 text-[10px] font-medium uppercase tracking-[0.08em] text-slate-500">Switch Project</div>
+                @foreach (var ws in State.Workspaces)
+                {
+                    var selected = ws.Id == State.Active?.Id;
+                    <button type="button" @onclick="() => Select(ws.Id)"
+                            class="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs @(selected ? "bg-indigo-500/15 text-slate-100" : "text-slate-300 hover:bg-[#192030]")">
+                        <span class="truncate font-medium">@ws.Name</span>
+                        @if (selected) { <span class="text-emerald-400">✓</span> }
+                    </button>
+                }
+                <div class="my-1.5 border-t border-hairline"></div>
+                @if (creating)
+                {
+                    <div class="space-y-1.5 p-1">
+                        <input @bind="newName" @bind:event="oninput" @onkeydown="OnKey" placeholder="Project name..."
+                               class="w-full rounded-md border border-[#2A3347] bg-canvas px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none" />
+                        <div class="flex justify-end gap-1.5">
+                            <button type="button" @onclick="() => creating = false" class="px-2 text-xs text-slate-400 hover:text-slate-200">Cancel</button>
+                            <button type="button" @onclick="Create" class="rounded-full bg-indigo-500 px-3 py-1 text-[11px] font-medium text-white hover:bg-indigo-400">Create</button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <button type="button" @onclick="() => creating = true"
+                            class="w-full rounded-lg px-2 py-1.5 text-left text-xs font-medium text-cyan-300 hover:bg-cyan-500/10">+ New Project</button>
+                }
+            </div>
+        }
+    </div>
+
+    <nav class="flex-1 space-y-1 px-3 py-2">
+        <div class="mb-1.5 px-1 text-[10px] font-medium uppercase tracking-[0.08em] text-slate-500">Command Center</div>
+        <NavItem Href="" Match="NavLinkMatch.All" Icon="prompt" Label="Prompt Library" Count="State.PromptCount" />
+        <NavItem Href="agents" Icon="bot" Label="Agent Registry" Count="State.AgentCount" />
+        <NavItem Href="skills" Icon="layers" Label="Skills Library" Count="State.SkillCount" />
+        <NavItem Href="cli" Icon="terminal" Label="CLI Configurations" Count="State.CliCount" />
+    </nav>
+
+    <div class="px-3 pb-3">
+        <div class="rounded-xl border border-hairline bg-[#0F131C]">
+            <div class="relative h-14 w-full overflow-hidden border-b border-hairline">
+                <DitherCanvas Variant="hills" />
+                <div class="absolute inset-0 bg-gradient-to-t from-[#0F131C] via-transparent to-transparent"></div>
+                <span class="absolute right-2 top-1.5 rounded-full border border-emerald-400/30 bg-[#071516]/85 px-1.5 py-0.5 font-mono text-[9px] font-medium text-emerald-300 backdrop-blur-sm">VAULT LIVE</span>
+            </div>
+            <div class="flex items-center justify-between px-2.5 py-2 font-mono text-[10px] text-slate-400">
+                <span class="truncate">@State.Active?.Slug</span><span class="text-emerald-400">Synced</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="border-t border-hairline p-3">
+        <div class="flex items-center gap-2.5 rounded-full border border-hairline bg-surface py-1.5 pl-1.5 pr-3">
+            <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-cyan-500 text-[11px] font-semibold text-white">@Initials</div>
+            <div class="min-w-0 leading-tight">
+                <div class="truncate text-[12px] font-medium text-slate-100">@State.AuthorName</div>
+                <div class="font-mono text-[10px] text-slate-500">Owner</div>
+            </div>
+        </div>
+    </div>
+</aside>
+
+@code {
+    bool open, creating;
+    string newName = "";
+    string Initials => string.Concat(State.AuthorName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(s => char.ToUpper(s[0])));
+
+    protected override void OnInitialized() => State.OnChange += Changed;
+    void Changed() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => State.OnChange -= Changed;
+
+    async Task Select(Guid id)
+    {
+        await State.SelectAsync(id);
+        open = false;
+        Toast.Show($"Switched workspace to \"{State.Active?.Name}\"", "indigo");
+    }
+
+    async Task Create()
+    {
+        if (string.IsNullOrWhiteSpace(newName)) return;
+        await State.CreateWorkspaceAsync(newName);
+        Toast.Show($"Created workspace \"{newName.Trim()}\"");
+        newName = ""; creating = false; open = false;
+    }
+
+    async Task OnKey(KeyboardEventArgs e) { if (e.Key == "Enter") await Create(); }
+}

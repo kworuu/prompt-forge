@@ -1,0 +1,22 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject WorkspaceState State
+
+<div class="flex h-screen w-screen overflow-hidden bg-canvas text-slate-100">
+    <div class="hidden md:flex h-full shrink-0"><Sidebar /></div>
+    <main class="min-h-0 min-w-0 flex-1 overflow-hidden">
+        @if (State.Ready) { @Body }
+        else { <div class="p-6 font-mono text-xs text-slate-500">Connecting to vault…</div> }
+    </main>
+</div>
+<Toast />
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        State.OnChange += Changed;
+        await State.InitAsync();
+    }
+    private void Changed() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => State.OnChange -= Changed;
+}

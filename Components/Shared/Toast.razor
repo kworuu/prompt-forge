@@ -1,0 +1,18 @@
+@implements IDisposable
+@inject ToastService Svc
+
+@if (Svc.Current is { } t)
+{
+    <div class="pointer-events-none fixed bottom-5 right-5 z-50">
+        <div class="flex items-center gap-2.5 rounded-full border border-hairline-strong bg-[#121722]/95 px-4 py-2 text-xs font-medium text-slate-100 shadow-[0_12px_36px_rgba(0,0,0,0.55)] backdrop-blur-md">
+            <span class="h-2 w-2 rounded-full @(t.Tone == "emerald" ? "bg-emerald-400" : "bg-indigo-400")"></span>
+            <span>@t.Text</span>
+        </div>
+    </div>
+}
+
+@code {
+    protected override void OnInitialized() => Svc.OnChange += Changed;
+    void Changed() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Svc.OnChange -= Changed;
+}

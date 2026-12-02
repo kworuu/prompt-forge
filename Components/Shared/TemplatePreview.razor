@@ -1,0 +1,16 @@
+@* Renders a template with {{variables}} highlighted *@
+<p class="@Class font-mono leading-[1.65] break-words whitespace-pre-wrap">
+    @foreach (var s in PromptUtils.Split(Text))
+    {
+        if (s.IsVariable)
+        {
+            <span class="mx-0.5 inline-flex items-center rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 text-[10.5px] font-medium text-cyan-300">@s.Text</span>
+        }
+        else { <span>@s.Text</span> }
+    }
+</p>
+
+@code {
+    [Parameter] public string Text { get; set; } = "";
+    [Parameter] public string Class { get; set; } = "text-[11.5px] text-slate-400";
+}

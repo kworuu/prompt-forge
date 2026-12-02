@@ -1,0 +1,29 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<canvas @ref="canvas" aria-hidden="true" class="block h-full w-full"></canvas>
+
+@code {
+    /// <summary>"hills" (sidebar banner) or "strip" (accent bars)</summary>
+    [Parameter] public string Variant { get; set; } = "hills";
+    [Parameter] public string Accent { get; set; } = "emerald";
+    [Parameter] public int Seed { get; set; } = 1;
+
+    ElementReference canvas;
+    bool ready;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            ready = true;
+            await JS.InvokeVoidAsync("pfDither.init", canvas, Variant, Accent, Seed);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!ready) return;
+        try { await JS.InvokeVoidAsync("pfDither.dispose", canvas); } catch { /* circuit already gone */ }
+    }
+}

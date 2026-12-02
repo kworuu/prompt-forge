@@ -1,0 +1,246 @@
+@page "/"
+@implements IDisposable
+@inject WorkspaceState State
+@inject PromptService Svc
+@inject ToastService Toast
+@inject IJSRuntime JS
+
+<div class="flex h-full">
+    @* ---------- LEFT: list ---------- *@
+    <section class="flex w-[360px] shrink-0 flex-col border-r border-hairline">
+        <div class="space-y-3 border-b border-hairline p-4">
+            <div class="flex items-center justify-between">
+                <h1 class="text-[15px] font-semibold tracking-tight">Prompt Library</h1>
+                <button type="button" @onclick="NewPrompt"
+                        class="flex items-center gap-1.5 rounded-full bg-indigo-500 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-indigo-400">
+                    <Icon Name="plus" Class="h-3 w-3" /> New
+                </button>
+            </div>
+            <input @bind="search" @bind:event="oninput" placeholder="Search title, tag or template..."
+                   class="w-full rounded-lg border border-hairline bg-surface px-3 py-2 text-xs placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none" />
+            <div class="flex flex-wrap gap-1.5">
+                @foreach (var c in categories)
+                {
+                    <button type="button" @onclick="() => category = c"
+                            class="rounded-full border px-2.5 py-1 text-[11px] font-medium @(category == c ? "border-indigo-500/40 bg-indigo-500/15 text-indigo-200" : "border-hairline text-slate-400 hover:text-slate-200")">@c</button>
+                }
+            </div>
+        </div>
+
+        <div class="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+            @foreach (var p in Filtered)
+            {
+                var active = p.Id == selected?.Id;
+                <button type="button" @onclick="() => Select(p)"
+                        class="block w-full rounded-xl border p-3 text-left transition-colors @(active ? "border-[#273044] bg-[#131926]" : "border-hairline bg-surface hover:border-[#2C3548]")">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="truncate text-[13px] font-medium">@p.Title</span>
+                        <span class="rounded-full bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300">v@(p.CurrentVersion)</span>
+                    </div>
+                    <div class="mt-1 text-[10.5px] text-slate-500">@p.Category · @p.UpdatedAt.ToLocalTime().ToString("MMM d, HH:mm")</div>
+                    <div class="mt-2 line-clamp-3"><TemplatePreview Text="@Trunc(p.Template)" /></div>
+                    <div class="mt-2 flex flex-wrap gap-1">
+                        @foreach (var t in p.Tags) { <span class="rounded bg-[#121722] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">#@t</span> }
+                    </div>
+                </button>
+            }
+            @if (!Filtered.Any())
+            {
+                <p class="p-4 text-center font-mono text-xs text-slate-500">No prompts match.</p>
+            }
+        </div>
+    </section>
+
+    @* ---------- RIGHT: detail ---------- *@
+    <section class="min-w-0 flex-1 overflow-y-auto">
+        @if (selected is null)
+        {
+            <div class="flex h-full items-center justify-center pf-grid-bg text-sm text-slate-500">Select or create a prompt.</div>
+        }
+        else
+        {
+            <div class="mx-auto max-w-3xl space-y-5 p-6">
+                @* header / metadata *@
+                <div class="space-y-3 rounded-xl border border-hairline bg-surface p-4">
+                    <input @bind="eTitle" @bind:event="oninput"
+                           class="w-full bg-transparent text-lg font-semibold focus:outline-none" />
+                    <div class="flex flex-wrap items-center gap-3">
+                        <select @bind="eCategory" class="rounded-md border border-hairline bg-canvas px-2 py-1 text-xs">
+                            @foreach (var c in categories.Skip(1)) { <option value="@c">@c</option> }
+                        </select>
+                        <input @bind="eTags" @bind:event="oninput" placeholder="tags, comma, separated"
+                               class="min-w-[200px] flex-1 rounded-md border border-hairline bg-canvas px-2 py-1 font-mono text-xs focus:border-indigo-500 focus:outline-none" />
+                        <span class="font-mono text-[11px] text-slate-500">v@(selected.CurrentVersion)</span>
+                    </div>
+                </div>
+
+                @* template editor *@
+                <div class="space-y-2">
+                    <div class="text-[10px] font-medium uppercase tracking-[0.08em] text-slate-500">Template</div>
+                    <textarea @bind="eTemplate" @bind:event="oninput" rows="9" spellcheck="false"
+                              class="w-full resize-y rounded-xl border border-hairline bg-inset p-3.5 font-mono text-[12px] leading-[1.65] focus:border-indigo-500/70 focus:outline-none"></textarea>
+                    <div class="rounded-lg border border-hairline bg-inset p-3"><TemplatePreview Text="@eTemplate" Class="text-[12px] text-slate-300" /></div>
+                    <div class="flex items-center gap-2">
+                        <input @bind="summary" @bind:event="oninput" placeholder="Commit summary (optional)"
+                               class="flex-1 rounded-lg border border-hairline bg-surface px-3 py-1.5 text-xs focus:border-indigo-500 focus:outline-none" />
+                        <button type="button" @onclick="Save" disabled="@(!Dirty)"
+                                class="rounded-full bg-emerald-500 px-4 py-1.5 text-xs font-medium text-white enabled:hover:bg-emerald-400 disabled:opacity-40">Save version</button>
+                    </div>
+                </div>
+
+                @* variables runner *@
+                <div class="space-y-3 rounded-xl border border-hairline bg-surface p-4">
+                    <div class="flex items-center justify-between">
+                        <div class="text-[10px] font-medium uppercase tracking-[0.08em] text-slate-500">Template Variables Runner</div>
+                        <span class="font-mono text-[11px] text-slate-400">~@PromptUtils.EstimateTokens(Compiled) tokens</span>
+                    </div>
+                    @foreach (var v in Variables)
+                    {
+                        <label class="block">
+                            <span class="mb-1 block font-mono text-[11px] text-cyan-300">{{@v}}</span>
+                            @if (Get(v).Length > 70 || Get(v).Contains('\n'))
+                            {
+                                <textarea rows="4" value="@Get(v)" @oninput="e => Set(v, e.Value?.ToString() ?? string.Empty)"
+                                          class="w-full rounded-lg border border-hairline bg-canvas p-2 font-mono text-xs focus:border-indigo-500 focus:outline-none"></textarea>
+                            }
+                            else
+                            {
+                                <input value="@Get(v)" @oninput="e => Set(v, e.Value?.ToString() ?? string.Empty)"
+                                       class="w-full rounded-lg border border-hairline bg-canvas px-2 py-1.5 font-mono text-xs focus:border-indigo-500 focus:outline-none" />
+                            }
+                        </label>
+                    }
+                    @if (!Variables.Any()) { <p class="font-mono text-xs text-slate-500">No {{variables}} in this template.</p> }
+
+                    <div class="rounded-lg border border-hairline bg-inset p-3">
+                        <pre class="whitespace-pre-wrap break-words font-mono text-[12px] text-slate-200">@Compiled</pre>
+                    </div>
+                    <button type="button" @onclick="CopyCompiled"
+                            class="flex items-center gap-1.5 rounded-full border border-hairline-strong px-3 py-1.5 text-xs font-medium hover:bg-[#1A2130]">
+                        <Icon Name="copy" Class="h-3.5 w-3.5" /> Copy compiled prompt
+                    </button>
+                </div>
+
+                @* version history *@
+                <div class="space-y-2 rounded-xl border border-hairline bg-surface p-4">
+                    <div class="text-[10px] font-medium uppercase tracking-[0.08em] text-slate-500">Version History</div>
+                    @foreach (var v in versions)
+                    {
+                        <div class="flex items-center justify-between gap-3 rounded-lg border border-hairline bg-canvas px-3 py-2">
+                            <div class="min-w-0">
+                                <div class="text-xs"><span class="font-mono text-indigo-300">v@(v.Version)</span> · @v.Summary</div>
+                                <div class="font-mono text-[10px] text-slate-500">@v.Author · @v.CreatedAt.ToLocalTime().ToString("MMM d, HH:mm")</div>
+                            </div>
+                            @if (v.Version != selected.CurrentVersion)
+                            {
+                                @* TODO day 2: open PromptDiffModal here *@
+                                <button type="button" @onclick="() => Rollback(v.Version)"
+                                        class="shrink-0 rounded-full border border-hairline-strong px-2.5 py-1 text-[11px] hover:bg-[#1A2130]">Rollback</button>
+                            }
+                            else { <span class="font-mono text-[10px] text-emerald-400">current</span> }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    static readonly string[] categories = ["All", "Coding", "System", "Data", "Writing"];
+
+    List<Prompt> prompts = [];
+    List<PromptVersion> versions = [];
+    Prompt? selected;
+    string search = "", category = "All";
+    string eTitle = "", eCategory = "Coding", eTags = "", eTemplate = "", summary = "";
+    Dictionary<string, string> values = new();
+
+    IEnumerable<Prompt> Filtered => prompts.Where(p =>
+        (category == "All" || p.Category == category) &&
+        (string.IsNullOrWhiteSpace(search) ||
+         p.Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+         p.Template.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+         p.Tags.Any(t => t.Contains(search, StringComparison.OrdinalIgnoreCase))));
+
+    List<string> Variables => PromptUtils.ExtractVariables(eTemplate);
+    string Compiled => PromptUtils.Compile(eTemplate, values);
+    string[] ParsedTags => eTags.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    bool Dirty => selected is not null &&
+        (eTemplate != selected.Template || eTitle != selected.Title || eCategory != selected.Category ||
+         !ParsedTags.SequenceEqual(selected.Tags));
+
+    string Get(string key) => values.TryGetValue(key, out var v) ? v : "";
+    void Set(string key, string v) => values[key] = v;
+    static string Trunc(string s) { var n = s.Replace("\n", " "); return n.Length > 155 ? n[..155] + "..." : n; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        State.OnChange += OnWorkspaceChanged;
+        await Load();
+    }
+
+    Guid loadedFor;
+    void OnWorkspaceChanged()
+    {
+        if (State.Active is null || State.Active.Id == loadedFor) return;
+        _ = InvokeAsync(async () => { await Load(); StateHasChanged(); });
+    }
+
+    async Task Load()
+    {
+        if (State.Active is null) return;
+        loadedFor = State.Active.Id;
+        prompts = await Svc.ListAsync(loadedFor);
+        selected = null;
+        if (prompts.Count > 0) await Select(prompts[0]);
+    }
+
+    async Task Select(Prompt p)
+    {
+        selected = p;
+        eTitle = p.Title; eCategory = p.Category; eTags = string.Join(", ", p.Tags);
+        eTemplate = p.Template; summary = "";
+        values = p.DefaultValues;
+        versions = await Svc.VersionsAsync(p.Id);
+    }
+
+    async Task NewPrompt()
+    {
+        var p = await Svc.CreateAsync(State.Active!.Id, State.AuthorName);
+        prompts = await Svc.ListAsync(State.Active.Id);
+        await Select(prompts.First(x => x.Id == p.Id));
+        await State.RefreshCountsAsync();
+        Toast.Show("Created new prompt");
+    }
+
+    async Task Save()
+    {
+        if (selected is null) return;
+        var id = selected.Id;
+        // keep only values for variables that still exist in the template
+        var defaults = values.Where(kv => Variables.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        await Svc.SaveAsync(id, eTitle.Trim(), eCategory, ParsedTags, eTemplate, defaults, summary, State.AuthorName);
+        prompts = await Svc.ListAsync(State.Active!.Id);
+        await Select(prompts.First(p => p.Id == id));
+        Toast.Show("Saved");
+    }
+
+    async Task Rollback(int version)
+    {
+        if (selected is null) return;
+        var id = selected.Id;
+        await Svc.RollbackAsync(id, version, State.AuthorName);
+        prompts = await Svc.ListAsync(State.Active!.Id);
+        await Select(prompts.First(p => p.Id == id));
+        Toast.Show($"Rolled back to v{version}", "indigo");
+    }
+
+    async Task CopyCompiled()
+    {
+        await JS.InvokeVoidAsync("pf.copy", Compiled);
+        Toast.Show("Compiled prompt copied");
+    }
+
+    public void Dispose() => State.OnChange -= OnWorkspaceChanged;
+}
