@@ -4,7 +4,7 @@ using PromptForge.Components;
 using PromptForge.Data;
 using PromptForge.Services;
 
-Env.TraversePath().Load();
+try { Env.TraversePath().Load(); } catch (FileNotFoundException) { /* production uses real env vars */ }
 
 var builder = WebApplication.CreateBuilder(args);
 
