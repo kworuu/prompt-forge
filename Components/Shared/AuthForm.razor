@@ -1,0 +1,37 @@
+<form method="post" action="@(Register ? "/auth/register" : "/auth/login")" class="space-y-3">
+    <h1 class="text-[15px] font-semibold tracking-tight">@(Register ? "Create your account" : "Sign in")</h1>
+
+    @if (!string.IsNullOrWhiteSpace(Error))
+    {
+        <div class="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">@Error</div>
+    }
+
+    @if (Register)
+    {
+        <input name="name" type="text" required autocomplete="name" placeholder="Display name"
+               class="w-full rounded-lg border border-hairline bg-canvas px-3 py-2 text-sm placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none" />
+    }
+    <input name="email" type="email" required autocomplete="email" placeholder="Email"
+           class="w-full rounded-lg border border-hairline bg-canvas px-3 py-2 text-sm placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none" />
+    <input name="password" type="password" required minlength="6" autocomplete="@(Register ? "new-password" : "current-password")" placeholder="Password"
+           class="w-full rounded-lg border border-hairline bg-canvas px-3 py-2 text-sm placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none" />
+    @if (Register)
+    {
+        <input name="confirm" type="password" required minlength="6" autocomplete="new-password" placeholder="Confirm password"
+               class="w-full rounded-lg border border-hairline bg-canvas px-3 py-2 text-sm placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none" />
+    }
+
+    <button type="submit" class="w-full rounded-full bg-indigo-500 py-2 text-sm font-medium text-white hover:bg-indigo-400">
+        @(Register ? "Create account" : "Sign in")
+    </button>
+
+    <p class="pt-1 text-center text-xs text-slate-400">
+        @if (Register) { <span>Already have an account? <a href="/login" class="text-indigo-300 hover:underline">Sign in</a></span> }
+        else { <span>New here? <a href="/register" class="text-indigo-300 hover:underline">Create an account</a></span> }
+    </p>
+</form>
+
+@code {
+    [Parameter] public bool Register { get; set; }
+    [Parameter] public string? Error { get; set; }
+}

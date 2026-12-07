@@ -1,0 +1,9 @@
+@page "/register"
+@layout AuthLayout
+
+<PageTitle>Create account · PromptForge</PageTitle>
+<AuthForm Register="true" Error="@Error" />
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+}

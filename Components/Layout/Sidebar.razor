@@ -82,7 +82,7 @@
             <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-cyan-500 text-[11px] font-semibold text-white">@Initials</div>
             <div class="min-w-0 leading-tight">
                 <div class="truncate text-[12px] font-medium text-slate-100">@State.AuthorName</div>
-                <div class="font-mono text-[10px] text-slate-500">Owner</div>
+                <form method="post" action="/auth/logout"><button type="submit" class="font-mono text-[10px] text-slate-500 hover:text-red-400">Sign out</button></form>
             </div>
         </div>
     </div>

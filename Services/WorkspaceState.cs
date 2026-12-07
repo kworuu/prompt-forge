@@ -1,12 +1,16 @@
+using System.Security.Claims;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.EntityFrameworkCore;
 using PromptForge.Data;
 
 namespace PromptForge.Services;
 
-/// <summary>Scoped = one per Blazor circuit (per browser tab). Holds the active workspace + sidebar counts.</summary>
-public sealed class WorkspaceState(IDbContextFactory<AppDbContext> factory, AppOptions opts)
+/// <summary>Scoped = one per Blazor circuit (per browser tab). Holds the signed-in user, active workspace and sidebar counts.</summary>
+public sealed class WorkspaceState(IDbContextFactory<AppDbContext> factory, AuthenticationStateProvider auth)
 {
+    private Guid _userId;
+
     public List<ProjectWorkspace> Workspaces { get; private set; } = [];
     public ProjectWorkspace? Active { get; private set; }
     public int PromptCount { get; private set; }
@@ -14,14 +18,22 @@ public sealed class WorkspaceState(IDbContextFactory<AppDbContext> factory, AppO
     public int SkillCount { get; private set; }
     public int CliCount { get; private set; }
     public bool Ready { get; private set; }
-    public string AuthorName => opts.DisplayName;
+    public string AuthorName { get; private set; } = string.Empty;
     public event Action? OnChange;
 
-    public async Task InitAsync()
+    /// <returns>false when nobody is signed in (caller should redirect to /login).</returns>
+    public async Task<bool> InitAsync()
     {
-        if (Ready) return;
+        if (Ready) return true;
+
+        var user = (await auth.GetAuthenticationStateAsync()).User;
+        if (user.Identity?.IsAuthenticated != true ||
+            !Guid.TryParse(user.FindFirst(ClaimTypes.NameIdentifier)?.Value, out _userId))
+            return false;
+        AuthorName = user.Identity.Name ?? user.FindFirst(ClaimTypes.Email)?.Value ?? "User";
+
         await using var db = await factory.CreateDbContextAsync();
-        Workspaces = await db.Workspaces.Where(w => w.UserId == opts.UserId).OrderBy(w => w.CreatedAt).ToListAsync();
+        Workspaces = await db.Workspaces.Where(w => w.UserId == _userId).OrderBy(w => w.CreatedAt).ToListAsync();
         if (Workspaces.Count == 0)
         {
             var ws = await CreateInternalAsync(db, "My First Project");
@@ -31,6 +43,7 @@ public sealed class WorkspaceState(IDbContextFactory<AppDbContext> factory, AppO
         await RefreshCountsAsync();
         Ready = true;
         OnChange?.Invoke();
+        return true;
     }
 
     public async Task SelectAsync(Guid id)
@@ -67,7 +80,7 @@ public sealed class WorkspaceState(IDbContextFactory<AppDbContext> factory, AppO
         var baseSlug = Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
         if (baseSlug.Length == 0) baseSlug = "new-workspace";
         var slug = baseSlug;
-        if (await db.Workspaces.AnyAsync(w => w.UserId == opts.UserId && w.Slug == slug))
+        if (await db.Workspaces.AnyAsync(w => w.UserId == _userId && w.Slug == slug))
             slug = $"{baseSlug}-{Guid.NewGuid().ToString("N")[..4]}";
 
         const string tpl = "Act as a {{role}}. Refactor this {{language}} snippet:\n\n{{code}}";
@@ -78,9 +91,9 @@ public sealed class WorkspaceState(IDbContextFactory<AppDbContext> factory, AppO
             Tags = ["starter", "template"],
             Template = tpl,
             DefaultValues = new() { ["role"] = "Senior Software Engineer", ["language"] = "csharp", ["code"] = "int Sum(int[] a) => a.Sum();" },
-            Versions = [new PromptVersion { Version = 1, Summary = "Initial draft", Author = opts.DisplayName, Template = tpl }]
+            Versions = [new PromptVersion { Version = 1, Summary = "Initial draft", Author = AuthorName, Template = tpl }]
         };
-        var ws = new ProjectWorkspace { UserId = opts.UserId, Name = name, Slug = slug, Environment = "Local", Accent = "cyan", Prompts = [prompt] };
+        var ws = new ProjectWorkspace { UserId = _userId, Name = name, Slug = slug, Environment = "Local", Accent = "cyan", Prompts = [prompt] };
         db.Workspaces.Add(ws);
         await db.SaveChangesAsync();
         return ws;

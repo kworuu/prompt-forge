@@ -1,6 +1,7 @@
 @inherits LayoutComponentBase
 @implements IDisposable
 @inject WorkspaceState State
+@inject NavigationManager Nav
 
 <div class="flex h-screen w-screen overflow-hidden bg-canvas text-slate-100">
     <div class="hidden md:flex h-full shrink-0"><Sidebar /></div>
@@ -15,7 +16,8 @@
     protected override async Task OnInitializedAsync()
     {
         State.OnChange += Changed;
-        await State.InitAsync();
+        if (!await State.InitAsync())
+            Nav.NavigateTo("/login", forceLoad: true);
     }
     private void Changed() => _ = InvokeAsync(StateHasChanged);
     public void Dispose() => State.OnChange -= Changed;
